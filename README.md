@@ -21,7 +21,7 @@ A simple Asteroids-inspired arcade game built with Python and Pygame.
 ## Installation
 
 ```bash
-git clone https://github.com/CR0M0/space_shooter_pygame
+git clone https://github.com/CR0M0/space_shooter_pygame.git
 cd Asteroids
 python -m venv .venv
 ```
