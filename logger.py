@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import NotRequired, TypedDict
 
 
+# Define the JSON fields that may describe a logged sprite.
 class SpriteInfo(TypedDict):
     type: str
     pos: NotRequired[list[float]]
@@ -13,6 +14,7 @@ class SpriteInfo(TypedDict):
     rot: NotRequired[float]
 
 
+# Define the count and sampled sprite list stored for a pygame group.
 class GroupInfo(TypedDict):
     count: int
     sprites: list[SpriteInfo]
@@ -20,10 +22,12 @@ class GroupInfo(TypedDict):
 
 __all__ = ["log_state", "log_event"]
 
+# Frame count and elapsed-run limits for state snapshot logging.
 _FPS = 60
 _MAX_SECONDS = 16
 _SPRITE_SAMPLE_LIMIT = 10  # Maximum number of sprites to log per group
 
+# Track logging state and the run's starting time.
 _frame_count = 0
 _state_log_initialized = False
 _event_log_initialized = False
@@ -33,17 +37,18 @@ _start_time = datetime.now()
 def log_state() -> None:
     global _frame_count, _state_log_initialized
 
-    # Stop logging after `_MAX_SECONDS` seconds
+    # Stop state logging after the configured number of seconds.
     if _frame_count > _FPS * _MAX_SECONDS:
         return
 
-    # Take a snapshot approx. once per second
+    # Increment the frame counter and take one snapshot per second.
     _frame_count += 1
     if _frame_count % _FPS != 0:
         return
 
     now = datetime.now()
 
+    # Inspect the caller's local variables so pygame objects can be serialized.
     frame = inspect.currentframe()
     if frame is None:
         return
@@ -54,14 +59,17 @@ def log_state() -> None:
 
     local_vars = frame_back.f_locals.copy()
 
+    # Collect the pygame window size and any nearby game objects.
     screen_size: list[int] = []
     game_state: dict[str, object] = {}
     sprite_info: SpriteInfo
 
     for key, value in local_vars.items():
+        # Surface values may expose the window dimensions through get_size().
         if "pygame" in str(type(value)) and hasattr(value, "get_size"):
             screen_size = list(value.get_size())
 
+        # Record the count and a bounded sample of sprites in pygame groups.
         if hasattr(value, "__class__") and "Group" in value.__class__.__name__:
             sprites_data: list[SpriteInfo] = []
 
@@ -71,6 +79,7 @@ def log_state() -> None:
 
                 sprite_info = {"type": sprite.__class__.__name__}
 
+                # Include common sprite properties when those attributes exist.
                 if hasattr(sprite, "position"):
                     sprite_info["pos"] = [
                         round(sprite.position.x, 2),
@@ -95,6 +104,7 @@ def log_state() -> None:
 
             game_state[key] = group_info
 
+        # If no group has been found yet, also record a single nearby sprite.
         if len(game_state) == 0 and hasattr(value, "position"):
             sprite_info = {"type": value.__class__.__name__}
 
@@ -117,6 +127,7 @@ def log_state() -> None:
 
             game_state[key] = sprite_info
 
+    # Build one JSON-serializable snapshot with timing and frame metadata.
     entry: dict[str, object] = {
         "timestamp": now.strftime("%H:%M:%S.%f")[:-3],
         "elapsed_s": math.floor((now - _start_time).total_seconds()),
@@ -125,7 +136,7 @@ def log_state() -> None:
         **game_state,
     }
 
-    # New log file on each run
+    # Start a fresh state log on the first call, then append subsequent snapshots.
     mode = "w" if not _state_log_initialized else "a"
     with open("game_state.jsonl", mode) as f:
         f.write(json.dumps(entry) + "\n")
@@ -138,6 +149,7 @@ def log_event(event_type: str, **details: object) -> None:
 
     now = datetime.now()
 
+    # Include the event name, timing, current frame, and caller-provided details.
     event: dict[str, object] = {
         "timestamp": now.strftime("%H:%M:%S.%f")[:-3],
         "elapsed_s": math.floor((now - _start_time).total_seconds()),
@@ -146,6 +158,7 @@ def log_event(event_type: str, **details: object) -> None:
         **details,
     }
 
+    # Start a fresh event log on the first event, then append later events.
     mode = "w" if not _event_log_initialized else "a"
     with open("game_events.jsonl", mode) as f:
         f.write(json.dumps(event) + "\n")
